@@ -1,5 +1,6 @@
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
+import { listarPontos } from '../services/pontosService'
 
 const categorias = [
   'Eletrônicos',
@@ -10,18 +11,13 @@ const categorias = [
   'Papel e Papelão'
 ]
 
-const pontosColeta = [
-  'Ecoponto Centro Histórico - Porto Alegre/RS',
-  'Coleta Solidária Viamão - Viamão/RS',
-  'Ecoponto Zona Sul - Porto Alegre/RS',
-  'Ponto Verde Bairro Santa Isabel - Viamão/RS'
-]
+const pontosCadastrados = ref([])
 
 const descartesIniciais = [
   {
     id: 1,
     categoria: 'Óleo de Cozinha',
-    ponto: 'Coleta Solidária Viamão - Viamão/RS',
+    ponto: 'Coleta Solidária Viamão - Av. Sen. Salgado Filho, 1200 - Centro, Viamão/RS',
     quantidade: '2 litros (garrafa PET)',
     data: '2026-11-20',
     observacao: 'Óleo coado e bem fechado'
@@ -29,7 +25,7 @@ const descartesIniciais = [
   {
     id: 2,
     categoria: 'Pilhas e Baterias',
-    ponto: 'Ecoponto Centro Histórico - Porto Alegre/RS',
+    ponto: 'Ecoponto Centro Histórico - Av. Borges de Medeiros, 500 - Centro, Porto Alegre/RS',
     quantidade: '8 pilhas AA',
     data: '2026-11-24',
     observacao: 'Polos isolados com fita'
@@ -47,10 +43,38 @@ const form = ref({
   observacao: ''
 })
 
-onMounted(() => {
+function formatarPonto(ponto) {
+  return `${ponto.nome} - ${ponto.endereco}`
+}
+
+const pontosFiltrados = computed(() => {
+  if (!form.value.categoria) return pontosCadastrados.value
+  return pontosCadastrados.value.filter((p) =>
+    (p.materiais || []).includes(form.value.categoria)
+  )
+})
+
+watch(
+  () => form.value.categoria,
+  () => {
+    const opcoesValidas = pontosFiltrados.value.map(formatarPonto)
+    if (form.value.ponto && !opcoesValidas.includes(form.value.ponto)) {
+      form.value.ponto = ''
+    }
+  }
+)
+
+onMounted(async () => {
+  pontosCadastrados.value = await listarPontos()
+
   const salvos = localStorage.getItem('ecodescarte_historico')
   if (salvos) {
-    descartes.value = JSON.parse(salvos)
+    try {
+      descartes.value = JSON.parse(salvos)
+    } catch {
+      descartes.value = descartesIniciais
+      localStorage.setItem('ecodescarte_historico', JSON.stringify(descartesIniciais))
+    }
   } else {
     descartes.value = descartesIniciais
     localStorage.setItem('ecodescarte_historico', JSON.stringify(descartesIniciais))
@@ -139,6 +163,7 @@ const pontosVisitados = computed(() => {
     </div>
 
     <div class="content-grid">
+      
       <!-- Formulário de Novo Registro -->
       <form class="card form-card" @submit.prevent="registrarDescarte">
         <h2>Registrar Novo Descarte</h2>
@@ -155,10 +180,16 @@ const pontosVisitados = computed(() => {
 
         <div class="field">
           <label>Ponto de Coleta *</label>
-          <select v-model="form.ponto" required>
-            <option value="" disabled>Selecione o local do descarte</option>
-            <option v-for="p in pontosColeta" :key="p" :value="p">
-              {{ p }}
+          <select v-model="form.ponto" required :disabled="pontosFiltrados.length === 0">
+            <option value="" disabled>
+              {{
+                pontosFiltrados.length === 0
+                  ? 'Nenhum ponto aceita este material'
+                  : 'Selecione o local do descarte'
+              }}
+            </option>
+            <option v-for="p in pontosFiltrados" :key="p.id" :value="formatarPonto(p)">
+              {{ formatarPonto(p) }}
             </option>
           </select>
         </div>

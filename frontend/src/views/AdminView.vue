@@ -1,6 +1,7 @@
 <script setup>
-import { ref } from 'vue'
+import { ref, onMounted } from 'vue'
 import axios from 'axios'
+import { listarPontos, criarPonto, excluirPonto } from '../services/pontosService'
 
 const materiaisDisponiveis = [
   'Eletrônicos',
@@ -11,24 +12,7 @@ const materiaisDisponiveis = [
   'Papel e Papelão'
 ]
 
-const pontos = ref([
-  {
-    id: 1,
-    nome: 'Ecoponto Centro Histórico',
-    cep: '90020-020',
-    endereco: 'Av. Borges de Medeiros, 500 - Centro, Porto Alegre/RS',
-    horario: 'Seg a Sáb: 08h às 18h',
-    materiais: ['Eletrônicos', 'Pilhas e Baterias', 'Vidro']
-  },
-  {
-    id: 2,
-    nome: 'Coleta Solidária Viamão',
-    cep: '94410-000',
-    endereco: 'Av. Sen. Salgado Filho, 1200 - Centro, Viamão/RS',
-    horario: 'Seg a Sáb: 08h às 17h',
-    materiais: ['Eletrônicos', 'Óleo de Cozinha', 'Plástico', 'Vidro']
-  }
-])
+const pontos = ref([])
 
 const form = ref({
   nome: '',
@@ -43,8 +27,13 @@ const form = ref({
 })
 
 const buscandoCep = ref(false)
+const salvando = ref(false)
 const erroCep = ref('')
 const mensagemSucesso = ref('')
+
+onMounted(async () => {
+  pontos.value = await listarPontos()
+})
 
 async function buscarCep() {
   erroCep.value = ''
@@ -73,44 +62,52 @@ async function buscarCep() {
   }
 }
 
-function cadastrarPonto() {
+async function cadastrarPonto() {
   if (!form.value.nome || !form.value.logradouro || form.value.materiais.length === 0) {
     alert('Preencha o nome, o endereço e selecione pelo menos um material aceito.')
     return
   }
 
-  const novoPonto = {
-    id: Date.now(),
-    nome: form.value.nome,
-    cep: form.value.cep,
-    endereco: `${form.value.logradouro}, ${form.value.numero || 'S/N'} - ${form.value.bairro}, ${form.value.cidade}/${form.value.uf}`,
-    horario: form.value.horario || 'Horário não informado',
-    materiais: [...form.value.materiais]
+  salvando.value = true
+  try {
+    const pontoSalvo = await criarPonto({
+      nome: form.value.nome,
+      cep: form.value.cep,
+      logradouro: form.value.logradouro,
+      numero: form.value.numero,
+      bairro: form.value.bairro,
+      cidade: form.value.cidade,
+      uf: form.value.uf,
+      endereco: `${form.value.logradouro}, ${form.value.numero || 'S/N'} - ${form.value.bairro}, ${form.value.cidade}/${form.value.uf}`,
+      horario: form.value.horario || 'Horário não informado',
+      materiais: [...form.value.materiais]
+    })
+
+    pontos.value.unshift(pontoSalvo)
+
+    form.value = {
+      nome: '',
+      cep: '',
+      logradouro: '',
+      numero: '',
+      bairro: '',
+      cidade: '',
+      uf: '',
+      horario: '',
+      materiais: []
+    }
+
+    mensagemSucesso.value = 'Ponto de coleta cadastrado com sucesso!'
+    setTimeout(() => {
+      mensagemSucesso.value = ''
+    }, 3000)
+  } finally {
+    salvando.value = false
   }
-
-  pontos.value.unshift(novoPonto)
-
-  // Limpa o formulário
-  form.value = {
-    nome: '',
-    cep: '',
-    logradouro: '',
-    numero: '',
-    bairro: '',
-    cidade: '',
-    uf: '',
-    horario: '',
-    materiais: []
-  }
-
-  mensagemSucesso.value = 'Ponto de coleta cadastrado com sucesso!'
-  setTimeout(() => {
-    mensagemSucesso.value = ''
-  }, 3000)
 }
 
-function removerPonto(id) {
-  pontos.value = pontos.value.filter((p) => p.id !== id)
+async function removerPonto(id) {
+  pontos.value = await excluirPonto(id)
 }
 </script>
 
@@ -192,7 +189,9 @@ function removerPonto(id) {
 
         <p v-if="mensagemSucesso" class="sucesso">{{ mensagemSucesso }}</p>
 
-        <button type="submit" class="btn-submit">Cadastrar Ponto</button>
+        <button type="submit" class="btn-submit" :disabled="salvando">
+        {{ salvando ? 'Salvando ponto...' : 'Cadastrar Ponto' }}
+        </button>
       </form>
 
       <!-- Lista de Pontos Cadastrados -->

@@ -1,37 +1,20 @@
 <script setup>
-import { onMounted, ref, watch } from 'vue'
+import { onMounted, onUnmounted, ref, watch } from 'vue'
 import L from 'leaflet'
+import { listarPontos } from '../services/pontosService'
 
-// Dados simulados (mocks) até o backend da Gisele estar pronto
-const pontosMock = [
-  {
-    id: 1,
-    nome: 'Ecoponto Centro Histórico',
-    endereco: 'Av. Borges de Medeiros, 500 - Centro, Porto Alegre',
-    horario: 'Seg a Sáb: 08h às 18h',
-    materiais: ['Eletrônicos', 'Pilhas e Baterias', 'Vidro'],
-    lat: -30.0318,
-    lng: -51.2287
-  },
-  {
-    id: 2,
-    nome: 'Ponto Verde Moinhos',
-    endereco: 'Rua Padre Chagas, 210 - Moinhos de Vento, Porto Alegre',
-    horario: 'Seg a Sex: 09h às 19h',
-    materiais: ['Plástico', 'Papel e Papelão', 'Óleo de Cozinha'],
-    lat: -30.0256,
-    lng: -51.2015
-  },
-  {
-    id: 3,
-    nome: 'Coleta Solidária Viamão',
-    endereco: 'Av. Sen. Salgado Filho, 1200 - Centro, Viamão',
-    horario: 'Seg a Sáb: 08h às 17h',
-    materiais: ['Eletrônicos', 'Óleo de Cozinha', 'Plástico', 'Vidro'],
-    lat: -30.0811,
-    lng: -51.0233
-  }
-]
+const iconePadrao = L.divIcon({
+  className: 'eco-pin',
+  html: `
+    <svg xmlns="http://www.w3.org/2000/svg" width="30" height="42" viewBox="0 0 24 36" style="filter: drop-shadow(0 2px 3px rgba(0,0,0,0.35));">
+      <path d="M12 0C5.37 0 0 5.37 0 12c0 9 12 24 12 24s12-15 12-24C24 5.37 18.63 0 12 0z" fill="#1b4332" stroke="#ffffff" stroke-width="1.5"/>
+      <circle cx="12" cy="12" r="5" fill="#d8f3dc"/>
+    </svg>
+  `,
+  iconSize: [30, 42],
+  iconAnchor: [15, 42],
+  popupAnchor: [0, -38]
+})
 
 const categorias = [
   'Todos',
@@ -43,6 +26,7 @@ const categorias = [
   'Papel e Papelão'
 ]
 
+const pontos = ref([])
 const categoriaSelecionada = ref('Todos')
 const mapaContainer = ref(null)
 let mapa = null
@@ -54,25 +38,50 @@ function atualizarMarcadores() {
 
   const filtrados =
     categoriaSelecionada.value === 'Todos'
-      ? pontosMock
-      : pontosMock.filter((p) => p.materiais.includes(categoriaSelecionada.value))
+      ? pontos.value
+      : pontos.value.filter((p) => (p.materiais || []).includes(categoriaSelecionada.value))
+
+  const coordenadas = []
+  const chavesUsadas = new Map()
 
   filtrados.forEach((ponto) => {
+    let lat = Number(ponto.lat)
+    let lng = Number(ponto.lng)
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return
+
+    // Evita que dois pontos com a mesma coordenada fiquem sobrepostos
+    const chave = `${lat.toFixed(4)},${lng.toFixed(4)}`
+    const repeticoes = chavesUsadas.get(chave) || 0
+    if (repeticoes > 0) {
+      lat += repeticoes * 0.0008
+      lng += repeticoes * 0.0008
+    }
+    chavesUsadas.set(chave, repeticoes + 1)
+
     const popupHtml = `
       <div style="min-width: 180px;">
         <strong style="color: #1b4332; font-size: 14px;">${ponto.nome}</strong><br/>
         <small>${ponto.endereco}</small><br/>
         <small>🕒 ${ponto.horario}</small><br/>
         <div style="margin-top: 6px; font-size: 12px;">
-          <strong>Aceita:</strong> ${ponto.materiais.join(', ')}
+          <strong>Aceita:</strong> ${(ponto.materiais || []).join(', ')}
         </div>
       </div>
     `
-    L.marker([ponto.lat, ponto.lng]).addTo(camadaMarcadores).bindPopup(popupHtml)
+
+    L.marker([lat, lng], { icon: iconePadrao })
+      .addTo(camadaMarcadores)
+      .bindPopup(popupHtml)
+
+    coordenadas.push([lat, lng])
   })
+
+  if (coordenadas.length > 0 && mapa) {
+    mapa.fitBounds(coordenadas, { padding: [50, 50], maxZoom: 14 })
+  }
 }
 
-onMounted(() => {
+onMounted(async () => {
   mapa = L.map(mapaContainer.value).setView([-30.045, -51.15], 11)
 
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -80,7 +89,16 @@ onMounted(() => {
   }).addTo(mapa)
 
   camadaMarcadores = L.layerGroup().addTo(mapa)
+
+  pontos.value = await listarPontos()
   atualizarMarcadores()
+})
+
+onUnmounted(() => {
+  if (mapa) {
+    mapa.remove()
+    mapa = null
+  }
 })
 
 watch(categoriaSelecionada, () => {
