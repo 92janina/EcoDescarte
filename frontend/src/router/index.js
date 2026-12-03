@@ -5,13 +5,21 @@ import AdminView from '../views/AdminView.vue'
 import LoginView from '../views/LoginView.vue'
 import MeusDescartesView from '../views/MeusDescartesView.vue'
 
-function estaAutenticado() {
+function getUsuarioLogado() {
   try {
     const salvo = localStorage.getItem('ecodescarte_user')
-    return Boolean(salvo && JSON.parse(salvo)?.email)
+    return salvo ? JSON.parse(salvo) : null
   } catch {
-    return false
+    return null
   }
+}
+
+function estaAutenticado() {
+  return Boolean(getUsuarioLogado()?.email)
+}
+
+function ehAdmin() {
+  return getUsuarioLogado()?.perfil === 'admin'
 }
 
 const router = createRouter({
@@ -37,7 +45,7 @@ const router = createRouter({
       path: '/admin',
       name: 'admin',
       component: AdminView,
-      meta: { requiresAuth: true }
+      meta: { requiresAuth: true, requiresAdmin: true }
     },
     {
       path: '/login',
@@ -56,6 +64,10 @@ router.beforeEach((to) => {
       name: 'login',
       query: { redirect: to.fullPath }
     }
+  }
+
+  if (to.meta.requiresAdmin && !ehAdmin()) {
+    return { name: 'home' }
   }
 
   if (to.meta.guestOnly && autenticado) {

@@ -5,6 +5,9 @@ import { useRouter, useRoute } from 'vue-router'
 const router = useRouter()
 const route = useRoute()
 
+const ADMIN_EMAIL = 'admin@ecodescarte.com'
+const ADMIN_SENHA = 'admin123'
+
 const veioDeRotaProtegida = computed(() => Boolean(route.query.redirect))
 
 const modo = ref('login') // 'login' ou 'cadastro'
@@ -28,14 +31,22 @@ function handleSubmit() {
   erro.value = ''
   sucesso.value = ''
 
-  if (!form.value.email || !form.value.senha) {
+  const emailLimpo = form.value.email.trim().toLowerCase()
+
+  if (!emailLimpo || !form.value.senha) {
     erro.value = 'Preencha o e-mail e a senha.'
     return
   }
 
+  let usuario = null
+
   if (modo.value === 'cadastro') {
     if (!form.value.nome.trim()) {
       erro.value = 'Informe o seu nome completo.'
+      return
+    }
+    if (emailLimpo === ADMIN_EMAIL) {
+      erro.value = 'Este e-mail é reservado para a administração.'
       return
     }
     if (form.value.senha.length < 6) {
@@ -47,30 +58,52 @@ function handleSubmit() {
       return
     }
 
-    const usuario = {
+    usuario = {
       nome: form.value.nome.trim(),
-      email: form.value.email.trim(),
+      email: emailLimpo,
       perfil: 'cidadao'
     }
 
-    localStorage.setItem('ecodescarte_user', JSON.stringify(usuario))
     sucesso.value = 'Conta criada com sucesso! Redirecionando...'
   } else {
-    const usuarioSalvo = JSON.parse(localStorage.getItem('ecodescarte_user') || 'null')
-    const usuario = usuarioSalvo && usuarioSalvo.email === form.value.email.trim()
-      ? usuarioSalvo
-      : {
-          nome: form.value.email.split('@')[0],
-          email: form.value.email.trim(),
-          perfil: 'cidadao'
-        }
+    if (emailLimpo === ADMIN_EMAIL) {
+      if (form.value.senha !== ADMIN_SENHA) {
+        erro.value = 'Senha de administrador incorreta.'
+        return
+      }
 
-    localStorage.setItem('ecodescarte_user', JSON.stringify(usuario))
+      usuario = {
+        nome: 'Administrador',
+        email: ADMIN_EMAIL,
+        perfil: 'admin'
+      }
+    } else {
+      let usuarioSalvo = null
+      try {
+        usuarioSalvo = JSON.parse(localStorage.getItem('ecodescarte_user') || 'null')
+      } catch {
+        usuarioSalvo = null
+      }
+
+      usuario =
+        usuarioSalvo && usuarioSalvo.email === emailLimpo
+          ? { ...usuarioSalvo, perfil: 'cidadao' }
+          : {
+              nome: emailLimpo.split('@')[0],
+              email: emailLimpo,
+              perfil: 'cidadao'
+            }
+    }
+
     sucesso.value = 'Login realizado com sucesso! Redirecionando...'
   }
 
+  localStorage.setItem('ecodescarte_user', JSON.stringify(usuario))
+  window.dispatchEvent(new Event('auth-changed'))
+
   setTimeout(() => {
-    const destino = route.query.redirect || '/'
+    const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/'
+    const destino = redirect === '/admin' && usuario.perfil !== 'admin' ? '/' : redirect
     router.push(destino)
   }, 1000)
 }

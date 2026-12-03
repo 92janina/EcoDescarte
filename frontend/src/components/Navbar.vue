@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 const route = useRoute()
@@ -21,15 +21,24 @@ const primeiroNome = computed(() => {
   return usuario.value.nome.split(' ')[0]
 })
 
+const ehAdmin = computed(() => usuario.value?.perfil === 'admin')
+
 function sair() {
   localStorage.removeItem('ecodescarte_user')
   usuario.value = null
+  window.dispatchEvent(new Event('auth-changed'))
   router.push('/login')
 }
 
-onMounted(carregarUsuario)
+onMounted(() => {
+  carregarUsuario()
+  window.addEventListener('auth-changed', carregarUsuario)
+})
 
-// Revalida o usuário sempre que a rota mudar (ex: redirecionamento pós-login)
+onUnmounted(() => {
+  window.removeEventListener('auth-changed', carregarUsuario)
+})
+
 watch(() => route.fullPath, carregarUsuario)
 </script>
 
@@ -44,7 +53,7 @@ watch(() => route.fullPath, carregarUsuario)
         <RouterLink to="/">Início</RouterLink>
         <RouterLink to="/categorias">Categorias</RouterLink>
         <RouterLink to="/meus-descartes">Meus Descartes</RouterLink>
-        <RouterLink to="/admin">Admin</RouterLink>
+        <RouterLink v-if="ehAdmin" to="/admin">Admin</RouterLink>
 
         <div v-if="usuario" class="user-menu">
           <span class="user-greeting">Olá, {{ primeiroNome }}</span>
