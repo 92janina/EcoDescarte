@@ -1,69 +1,105 @@
 const STORAGE_KEY = 'ecodescarte_categorias'
 
+export const ICONES_DISPONIVEIS = [
+  { id: 'papel', rotulo: 'Papel' },
+  { id: 'vidro', rotulo: 'Vidro' },
+  { id: 'plastico', rotulo: 'Plástico' },
+  { id: 'metal', rotulo: 'Metal' },
+  { id: 'quimico', rotulo: 'Químico' },
+  { id: 'textil', rotulo: 'Têxtil' },
+  { id: 'pilhas', rotulo: 'Bateria' },
+  { id: 'lampadas', rotulo: 'Lâmpada' },
+  { id: 'eletronicos', rotulo: 'Eletrônicos' },
+  { id: 'oleo', rotulo: 'Galão / Óleo' },
+  { id: 'organico', rotulo: 'Orgânico' },
+  { id: 'misto', rotulo: 'Misto' }
+]
+
+const MAPA_ICONES_LEGADO = {
+  '💻': 'eletronicos',
+  '🔋': 'pilhas',
+  '🛢️': 'oleo',
+  '🍾': 'vidro',
+  '♻️': 'plastico',
+  '📦': 'papel'
+}
+
+const MAPA_CORES_LEGADO = {
+  '#e0f2fe': { cor: '#9333ea', borda: '#a855f7' },
+  '#fef3c7': { cor: '#65a30d', borda: '#84cc16' },
+  '#ffedd5': { cor: '#92400e', borda: '#b45309' },
+  '#dcfce7': { cor: '#059669', borda: '#10b981' },
+  '#fee2e2': { cor: '#ea580c', borda: '#f97316' },
+  '#dbeafe': { cor: '#0284c7', borda: '#0ea5e9' }
+}
+
 const CATEGORIAS_INICIAIS = [
   {
     id: 1,
     nome: 'Eletrônicos',
-    icone: '💻',
-    cor: '#e0f2fe',
-    borda: '#0284c7',
+    icone: 'eletronicos',
+    cor: '#9333ea',
+    borda: '#a855f7',
     descricao: 'Celulares, carregadores, computadores, cabos e pequenos eletrodomésticos.',
     dica: 'Apague seus dados pessoais antes de descartar e nunca jogue no lixo comum.'
   },
   {
     id: 2,
     nome: 'Pilhas e Baterias',
-    icone: '🔋',
-    cor: '#fef3c7',
-    borda: '#d97706',
+    icone: 'pilhas',
+    cor: '#65a30d',
+    borda: '#84cc16',
     descricao: 'Pilhas alcalinas, baterias de celular, notebook e baterias recarregáveis.',
     dica: 'Isole os polos com fita adesiva para evitar curto-circuito e vazamento de metais pesados.'
   },
   {
     id: 3,
     nome: 'Óleo de Cozinha',
-    icone: '🛢️',
-    cor: '#ffedd5',
-    borda: '#ea580c',
+    icone: 'oleo',
+    cor: '#92400e',
+    borda: '#b45309',
     descricao: 'Óleo vegetal usado em frituras (soja, girassol, canola, azeite).',
     dica: 'Espere esfriar, coe e armazene em garrafa PET bem fechada antes de levar ao ponto de coleta.'
   },
   {
     id: 4,
     nome: 'Vidro',
-    icone: '🍾',
-    cor: '#dcfce7',
-    borda: '#16a34a',
+    icone: 'vidro',
+    cor: '#059669',
+    borda: '#10b981',
     descricao: 'Garrafas, potes de conserva e frascos de vidro limpos.',
     dica: 'Lave os potes para retirar restos de alimento. Se estiver quebrado, embrulhe em papelão ou jornal.'
   },
   {
     id: 5,
     nome: 'Plástico',
-    icone: '♻️',
-    cor: '#fee2e2',
-    borda: '#dc2626',
+    icone: 'plastico',
+    cor: '#ea580c',
+    borda: '#f97316',
     descricao: 'Garrafas PET, embalagens de produtos de limpeza, potes e sacolas.',
     dica: 'Faça uma limpeza rápida para tirar excessos de comida e amasse as garrafas para reduzir volume.'
   },
   {
     id: 6,
     nome: 'Papel e Papelão',
-    icone: '📦',
-    cor: '#dbeafe',
-    borda: '#2563eb',
+    icone: 'papel',
+    cor: '#0284c7',
+    borda: '#0ea5e9',
     descricao: 'Caixas de papelão, jornais, revistas, cadernos e folhas de escritório.',
     dica: 'Mantenha o papel seco e sem gordura (caixas de pizza engorduradas não vão para a reciclagem).'
   }
 ]
 
 function normalizarCategoria(cat) {
+  const iconeNormalizado = MAPA_ICONES_LEGADO[cat.icone] || cat.icone || 'plastico'
+  const corMigrada = MAPA_CORES_LEGADO[cat.cor]
+
   return {
     id: cat.id,
     nome: (cat.nome || '').trim(),
-    icone: cat.icone || '♻️',
-    cor: cat.cor || '#d8f3dc',
-    borda: cat.borda || '#2d6a4f',
+    icone: iconeNormalizado,
+    cor: corMigrada ? corMigrada.cor : cat.cor || '#059669',
+    borda: corMigrada ? corMigrada.borda : cat.borda || '#10b981',
     descricao: (cat.descricao || '').trim(),
     dica: (cat.dica || cat.orientacao || '').trim()
   }
@@ -112,9 +148,9 @@ export async function criarCategoria(dados) {
   const nova = normalizarCategoria({
     id: Date.now(),
     nome: nomeLimpo,
-    icone: dados.icone || '♻️',
-    cor: dados.cor || '#d8f3dc',
-    borda: dados.borda || '#2d6a4f',
+    icone: dados.icone || 'plastico',
+    cor: dados.cor || '#059669',
+    borda: dados.borda || '#10b981',
     descricao: dados.descricao || '',
     dica: dados.dica || ''
   })
@@ -168,18 +204,19 @@ export async function excluirCategoria(id) {
     throw new Error('Categoria não encontrada.')
   }
 
-  // Verifica integridade referencial com pontos de coleta e histórico de descartes
   const pontosSalvos = JSON.parse(localStorage.getItem('ecodescarte_pontos') || '[]')
-  const emUsoNosPontos = Array.isArray(pontosSalvos) && pontosSalvos.some(
-    (p) =>
-      (Array.isArray(p.materiaisIds) && p.materiaisIds.includes(id)) ||
-      (Array.isArray(p.materiais) && p.materiais.includes(alvo.nome))
-  )
+  const emUsoNosPontos =
+    Array.isArray(pontosSalvos) &&
+    pontosSalvos.some(
+      (p) =>
+        (Array.isArray(p.materiaisIds) && p.materiaisIds.includes(id)) ||
+        (Array.isArray(p.materiais) && p.materiais.includes(alvo.nome))
+    )
 
   const historicoSalvo = JSON.parse(localStorage.getItem('ecodescarte_historico') || '[]')
-  const emUsoNoHistorico = Array.isArray(historicoSalvo) && historicoSalvo.some(
-    (d) => d.categoria_id === id || d.categoria === alvo.nome
-  )
+  const emUsoNoHistorico =
+    Array.isArray(historicoSalvo) &&
+    historicoSalvo.some((d) => d.categoria_id === id || d.categoria === alvo.nome)
 
   if (emUsoNosPontos || emUsoNoHistorico) {
     throw new Error(

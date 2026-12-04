@@ -11,9 +11,11 @@ import {
   listarCategorias,
   criarCategoria,
   atualizarCategoria,
-  excluirCategoria
+  excluirCategoria,
+  ICONES_DISPONIVEIS
 } from '../services/categoriasService'
 import { obterIndicadoresDashboard } from '../services/dashboardService'
+import CategoriaIcone from '../components/CategoriaIcone.vue'
 
 const abaAtiva = ref('dashboard')
 
@@ -66,19 +68,24 @@ const sucessoPonto = ref('')
 
 // --- ESTADO DAS CATEGORIAS ---
 const temasCategoria = [
-  { nome: 'Azul', cor: '#e0f2fe', borda: '#0284c7' },
-  { nome: 'Âmbar', cor: '#fef3c7', borda: '#d97706' },
-  { nome: 'Laranja', cor: '#ffedd5', borda: '#ea580c' },
-  { nome: 'Verde', cor: '#dcfce7', borda: '#16a34a' },
-  { nome: 'Vermelho', cor: '#fee2e2', borda: '#dc2626' },
-  { nome: 'Índigo', cor: '#dbeafe', borda: '#2563eb' }
+  { nome: 'Azul Celeste', cor: '#0284c7', borda: '#0ea5e9' },
+  { nome: 'Verde Esmeralda', cor: '#059669', borda: '#10b981' },
+  { nome: 'Laranja Vibrante', cor: '#ea580c', borda: '#f97316' },
+  { nome: 'Coral', cor: '#dc2626', borda: '#f43f5e' },
+  { nome: 'Turquesa', cor: '#0891b2', borda: '#06b6d4' },
+  { nome: 'Amarelo Solar', cor: '#d97706', borda: '#eab308' },
+  { nome: 'Verde Lima', cor: '#65a30d', borda: '#84cc16' },
+  { nome: 'Rosa Magenta', cor: '#db2777', borda: '#ec4899' },
+  { nome: 'Roxo', cor: '#9333ea', borda: '#a855f7' },
+  { nome: 'Marrom', cor: '#92400e', borda: '#b45309' },
+  { nome: 'Grafite', cor: '#374151', borda: '#4b5563' }
 ]
 
 function criarFormCategoriaVazio() {
   return {
     nome: '',
-    icone: '♻️',
-    temaIndex: 3,
+    icone: 'plastico',
+    temaIndex: 1,
     descricao: '',
     dica: ''
   }
@@ -324,12 +331,14 @@ function iniciarEdicaoCategoria(cat) {
   sucessoCategoria.value = ''
   editandoCategoriaId.value = cat.id
 
-  const idxTema = temasCategoria.findIndex((t) => t.borda === cat.borda)
+  const idxTema = temasCategoria.findIndex(
+    (t) => t.borda === cat.borda || t.cor === cat.cor
+  )
 
   formCategoria.value = {
     nome: cat.nome || '',
-    icone: cat.icone || '♻️',
-    temaIndex: idxTema !== -1 ? idxTema : 3,
+    icone: cat.icone || 'plastico',
+    temaIndex: idxTema !== -1 ? idxTema : 1,
     descricao: cat.descricao || '',
     dica: cat.dica || ''
   }
@@ -366,13 +375,13 @@ async function salvarCategoria() {
     return
   }
 
-  const tema = temasCategoria[formCategoria.value.temaIndex] || temasCategoria[3]
+  const tema = temasCategoria[formCategoria.value.temaIndex] || temasCategoria[1]
 
   salvandoCategoria.value = true
   try {
     const payload = {
       nome: formCategoria.value.nome.trim(),
-      icone: formCategoria.value.icone.trim() || '♻️',
+      icone: formCategoria.value.icone || 'plastico',
       cor: tema.cor,
       borda: tema.borda,
       descricao: formCategoria.value.descricao.trim(),
@@ -510,13 +519,24 @@ async function removerCategoria(cat) {
             >
               <div class="dist-topo">
                 <span class="dist-nome">
-                  <span aria-hidden="true">{{ item.icone }}</span> {{ item.nome }}
+                  <span
+                    class="mini-dot"
+                    :style="{ backgroundColor: item.cor }"
+                    aria-hidden="true"
+                  ></span>
+                  {{ item.nome }}
                 </span>
                 <span class="dist-metrica">
                   {{ item.quantidade }} {{ item.quantidade === 1 ? 'registro' : 'registros' }} ({{ item.percentual }}%)
                 </span>
               </div>
-              <div class="barra-fundo" role="progressbar" :aria-valuenow="item.percentual" aria-valuemin="0" aria-valuemax="100">
+              <div
+                class="barra-fundo"
+                role="progressbar"
+                :aria-valuenow="item.percentual"
+                aria-valuemin="0"
+                aria-valuemax="100"
+              >
                 <div
                   class="barra-preenchimento"
                   :style="{ width: `${item.percentual}%`, backgroundColor: item.cor }"
@@ -784,27 +804,40 @@ async function removerCategoria(cat) {
           />
         </div>
 
-        <div class="field-row">
-          <div class="field icone-field">
-            <label for="cat-icone">Ícone (emoji)</label>
-            <input
-              id="cat-icone"
-              v-model="formCategoria.icone"
-              type="text"
-              maxlength="4"
-              placeholder="♻️"
-            />
-          </div>
-
-          <div class="field">
-            <label for="cat-cor">Cor do Cartão no Guia</label>
-            <select id="cat-cor" v-model="formCategoria.temaIndex">
-              <option v-for="(tema, idx) in temasCategoria" :key="tema.nome" :value="idx">
-                {{ tema.nome }}
-              </option>
-            </select>
-          </div>
+        <div class="field">
+          <label for="cat-cor">Cor do Círculo</label>
+          <select id="cat-cor" v-model="formCategoria.temaIndex">
+            <option v-for="(tema, idx) in temasCategoria" :key="tema.nome" :value="idx">
+              {{ tema.nome }}
+            </option>
+          </select>
         </div>
+
+        <fieldset class="field fieldset-materiais">
+          <legend>Ícone do Resíduo</legend>
+          <div class="icon-picker">
+            <button
+              v-for="ic in ICONES_DISPONIVEIS"
+              :key="ic.id"
+              type="button"
+              class="icon-option"
+              :class="{ selecionado: formCategoria.icone === ic.id }"
+              :title="ic.rotulo"
+              :aria-pressed="formCategoria.icone === ic.id"
+              @click="formCategoria.icone = ic.id"
+            >
+              <span
+                class="icon-preview"
+                :style="{
+                  background: `linear-gradient(135deg, ${temasCategoria[formCategoria.temaIndex]?.borda || '#10b981'}, ${temasCategoria[formCategoria.temaIndex]?.cor || '#059669'})`
+                }"
+              >
+                <CategoriaIcone :nome="ic.id" :tamanho="20" />
+              </span>
+              <small>{{ ic.rotulo }}</small>
+            </button>
+          </div>
+        </fieldset>
 
         <div class="field">
           <label for="cat-descricao">Descrição dos Materiais *</label>
@@ -874,8 +907,15 @@ async function removerCategoria(cat) {
           >
             <div class="ponto-info">
               <div class="ponto-titulo-row">
-                <span class="cat-badge-icone" :style="{ backgroundColor: cat.cor }" aria-hidden="true">
-                  {{ cat.icone }}
+                <span
+                  class="cat-badge-icone"
+                  :style="{
+                    background: `linear-gradient(135deg, ${cat.borda}, ${cat.cor})`,
+                    color: '#ffffff'
+                  }"
+                  aria-hidden="true"
+                >
+                  <CategoriaIcone :nome="cat.icone" :tamanho="18" />
                 </span>
                 <h3>{{ cat.nome }}</h3>
               </div>
@@ -1033,6 +1073,16 @@ async function removerCategoria(cat) {
 .dist-nome {
   font-weight: 600;
   color: #1f2937;
+  display: inline-flex;
+  align-items: center;
+}
+
+.mini-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  margin-right: 0.45rem;
 }
 
 .dist-metrica {
@@ -1124,7 +1174,7 @@ async function removerCategoria(cat) {
 .fieldset-materiais {
   border: none;
   padding: 0;
-  margin-top: 0.75rem;
+  margin-top: 0.25rem;
 }
 
 .field input[type='text'],
@@ -1158,10 +1208,6 @@ async function removerCategoria(cat) {
 
 .uf-field {
   max-width: 75px;
-}
-
-.icone-field {
-  max-width: 120px;
 }
 
 .cep-group {
@@ -1213,6 +1259,46 @@ async function removerCategoria(cat) {
   gap: 0.45rem;
   font-weight: 400 !important;
   cursor: pointer;
+}
+
+.icon-picker {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.5rem;
+  margin-top: 0.35rem;
+}
+
+.icon-option {
+  background: #f9fafb;
+  border: 1px solid #d1d5db;
+  border-radius: 8px;
+  padding: 0.45rem 0.25rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.3rem;
+  cursor: pointer;
+  transition: border-color 0.15s, background-color 0.15s;
+}
+
+.icon-option:hover {
+  background-color: #f3f4f6;
+}
+
+.icon-option.selecionado {
+  border-color: #1b4332;
+  background-color: #f0fdf4;
+  box-shadow: 0 0 0 2px rgba(27, 67, 50, 0.2);
+}
+
+.icon-preview {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .form-actions {
@@ -1323,11 +1409,11 @@ async function removerCategoria(cat) {
 .cat-badge-icone {
   width: 32px;
   height: 32px;
-  border-radius: 8px;
+  border-radius: 50%;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 1.05rem;
+  flex-shrink: 0;
 }
 
 .ponto-info h3 {

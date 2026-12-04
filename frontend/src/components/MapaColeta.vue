@@ -3,10 +3,12 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import L from 'leaflet'
 import { listarPontos } from '../services/pontosService'
 import { listarCategorias } from '../services/categoriasService'
+import CategoriaIcone from './CategoriaIcone.vue'
+
 const iconePadrao = L.divIcon({
   className: 'eco-pin',
   html: `
-    <svg xmlns="http://www.w3.org/2000/svg" width="30" height="42" viewBox="0 0 24 36" style="filter: drop-shadow(0 2px 3px rgba(0,0,0,0.35));">
+    <svg xmlns="http://www.w3.org/2000/svg" width="30" height="42" viewBox="0 0 24 36" style="filter: drop-shadow(0 2px 4px rgba(0,0,0,0.35));">
       <path d="M12 0C5.37 0 0 5.37 0 12c0 9 12 24 12 24s12-15 12-24C24 5.37 18.63 0 12 0z" fill="#1b4332" stroke="#ffffff" stroke-width="1.5"/>
       <circle cx="12" cy="12" r="5" fill="#d8f3dc"/>
     </svg>
@@ -16,21 +18,23 @@ const iconePadrao = L.divIcon({
   popupAnchor: [0, -38]
 })
 
-const categorias = ref(['Todos'])
-
 const pontos = ref([])
+const categorias = ref([])
+const categoriasSelecionadas = ref([])
+const termoBusca = ref('')
+
 const carregando = ref(true)
 const erroCarga = ref('')
-const categoriaSelecionada = ref('Todos')
-const termoBusca = ref('')
 const localizacaoUsuario = ref(null)
 const statusGeo = ref('')
 const buscandoGeo = ref(false)
+const pontoAtivoId = ref(null)
 
 const mapaContainer = ref(null)
 let mapa = null
 let camadaMarcadores = null
 let marcadorUsuario = null
+const marcadoresPorCoordenada = new Map()
 
 function calcularDistanciaKm(lat1, lon1, lat2, lon2) {
   const R = 6371
@@ -45,16 +49,47 @@ function calcularDistanciaKm(lat1, lon1, lat2, lon2) {
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
 }
 
+function alternarCategoria(nomeCategoria) {
+  const idx = categoriasSelecionadas.value.indexOf(nomeCategoria)
+  if (idx === -1) {
+    categoriasSelecionadas.value.push(nomeCategoria)
+  } else {
+    categoriasSelecionadas.value.splice(idx, 1)
+  }
+}
+
+function removerFiltroCategoria(nomeCategoria) {
+  categoriasSelecionadas.value = categoriasSelecionadas.value.filter(
+    (nome) => nome !== nomeCategoria
+  )
+}
+
+function limparFiltros() {
+  categoriasSelecionadas.value = []
+  termoBusca.value = ''
+}
+
+const totalFiltrosAtivos = computed(() => {
+  return categoriasSelecionadas.value.length + (termoBusca.value.trim() ? 1 : 0)
+})
+
+const categoriasSelecionadasObjetos = computed(() => {
+  return categoriasSelecionadas.value
+    .map((nome) => categorias.value.find((c) => c.nome === nome))
+    .filter(Boolean)
+})
+
 const pontosFiltrados = computed(() => {
   const busca = termoBusca.value.trim().toLowerCase()
   const buscaNumerica = busca.replace(/\D/g, '')
 
   const lista = pontos.value.filter((ponto) => {
-    const bateCategoria =
-      categoriaSelecionada.value === 'Todos' ||
-      (ponto.materiais || []).includes(categoriaSelecionada.value)
+    const materiaisPonto = ponto.materiais || []
+    const bateCategorias =
+      categoriasSelecionadas.value.length === 0 ||
+      categoriasSelecionadas.value.some((catNome) => materiaisPonto.includes(catNome))
 
-    if (!bateCategoria) return false
+    if (!bateCategorias) return false
     if (!busca) return true
 
     const camposTexto = [
@@ -177,8 +212,8 @@ function criarPopupGrupo(grupo) {
 function atualizarMarcadores() {
   if (!camadaMarcadores) return
   camadaMarcadores.clearLayers()
+  marcadoresPorCoordenada.clear()
 
-  // Agrupa pontos com coordenadas idênticas sem alterar a posição original
   const gruposPorCoordenada = new Map()
 
   pontosFiltrados.value.forEach((ponto) => {
@@ -188,7 +223,7 @@ function atualizarMarcadores() {
 
     const chave = `${lat.toFixed(5)},${lng.toFixed(5)}`
     if (!gruposPorCoordenada.has(chave)) {
-      gruposPorCoordenada.set(chave, { lat, lng, pontos: [] })
+      gruposPorCoordenada.set(chave, { chave, lat, lng, pontos: [] })
     }
     gruposPorCoordenada.get(chave).pontos.push(ponto)
   })
@@ -198,10 +233,11 @@ function atualizarMarcadores() {
   gruposPorCoordenada.forEach((grupo) => {
     const popupDom = criarPopupGrupo(grupo.pontos)
 
-    L.marker([grupo.lat, grupo.lng], { icon: iconePadrao })
+    const marker = L.marker([grupo.lat, grupo.lng], { icon: iconePadrao })
       .addTo(camadaMarcadores)
       .bindPopup(popupDom)
 
+    marcadoresPorCoordenada.set(grupo.chave, marker)
     coordenadas.push([grupo.lat, grupo.lng])
   })
 
@@ -218,7 +254,8 @@ function usarMinhaLocalizacao() {
   statusGeo.value = ''
 
   if (!navigator.geolocation) {
-    statusGeo.value = 'Seu navegador não suporta geolocalização. Use a busca por CEP, bairro ou cidade.'
+    statusGeo.value =
+      'Seu navegador não suporta geolocalização. Use a busca por cidade, bairro ou CEP.'
     return
   }
 
@@ -253,7 +290,7 @@ function usarMinhaLocalizacao() {
     () => {
       buscandoGeo.value = false
       statusGeo.value =
-        'Não foi possível obter sua localização. Você pode buscar manualmente por CEP, bairro ou cidade.'
+        'Não foi possível obter sua localização. Busque manualmente por cidade, bairro ou CEP.'
     },
     { enableHighAccuracy: false, timeout: 8000 }
   )
@@ -264,8 +301,18 @@ function focarNoPonto(ponto) {
   const lng = Number(ponto.lng)
   if (!mapa || !Number.isFinite(lat) || !Number.isFinite(lng)) return
 
+  pontoAtivoId.value = ponto.id
   mapa.setView([lat, lng], 15)
-  mapaContainer.value?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+
+  const chave = `${lat.toFixed(5)},${lng.toFixed(5)}`
+  const marker = marcadoresPorCoordenada.get(chave)
+  if (marker) {
+    marker.openPopup()
+  }
+
+  if (window.innerWidth <= 920) {
+    mapaContainer.value?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }
 }
 
 onMounted(async () => {
@@ -283,7 +330,7 @@ onMounted(async () => {
       listarCategorias()
     ])
     pontos.value = listaPontos
-    categorias.value = ['Todos', ...listaCategorias.map((c) => c.nome)]
+    categorias.value = listaCategorias
     atualizarMarcadores()
   } catch {
     erroCarga.value = 'Não foi possível carregar os pontos de coleta no momento.'
@@ -299,93 +346,215 @@ onUnmounted(() => {
   }
 })
 
-watch([categoriaSelecionada, termoBusca], () => {
-  atualizarMarcadores()
-})
+watch(
+  [categoriasSelecionadas, termoBusca],
+  () => {
+    atualizarMarcadores()
+  },
+  { deep: true }
+)
 </script>
 
 <template>
   <section id="mapa-secao" class="mapa-wrapper" aria-labelledby="titulo-mapa">
-    <div class="mapa-header">
-      <h2 id="titulo-mapa">Pontos de Coleta no Mapa</h2>
-
-      <div class="controles-busca">
-        <div class="campo-controle">
-          <label for="busca-localizacao">Buscar por local:</label>
-          <input
-            id="busca-localizacao"
-            v-model="termoBusca"
-            type="search"
-            placeholder="CEP, bairro, cidade ou nome..."
-          />
-        </div>
-
-        <div class="campo-controle">
-          <label for="filtro-categoria">Filtrar por resíduo:</label>
-          <select id="filtro-categoria" v-model="categoriaSelecionada">
-            <option v-for="cat in categorias" :key="cat" :value="cat">
-              {{ cat }}
-            </option>
-          </select>
-        </div>
-
-        <button
-          type="button"
-          class="btn-localizacao"
-          :disabled="buscandoGeo"
-          @click="usarMinhaLocalizacao"
-        >
-          {{ buscandoGeo ? 'Localizando...' : 'Usar minha localização' }}
-        </button>
-      </div>
+    <div class="secao-cabecalho">
+      <h2 id="titulo-mapa">Encontrar pontos próximos</h2>
+      <p>Busque por cidade, bairro ou CEP, filtre pelos materiais e visualize no mapa.</p>
     </div>
 
-    <p v-if="statusGeo" class="aviso-geo" role="status">{{ statusGeo }}</p>
-    <p v-if="erroCarga" class="aviso-erro" role="alert">{{ erroCarga }}</p>
+    <div class="recycle-card">
+      <!-- PAINEL ESQUERDO: BUSCA, ÍCONES DE RESÍDUOS E LISTA -->
+      <div class="painel-esquerdo">
+        <!-- Barra de busca + botão de geolocalização -->
+        <div class="busca-grupo">
+          <div class="campo-busca-box">
+            <label for="busca-localizacao" class="sr-only">
+              Buscar por cidade, bairro ou CEP
+            </label>
+            <svg
+              class="icone-lupa"
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="11" cy="11" r="8" />
+              <path d="m21 21-4.3-4.3" />
+            </svg>
 
-    <div
-      ref="mapaContainer"
-      class="mapa-box"
-      role="region"
-      aria-label="Mapa interativo de pontos de coleta"
-    ></div>
+            <input
+              id="busca-localizacao"
+              v-model="termoBusca"
+              type="text"
+              placeholder="Cidade, bairro, CEP ou nome..."
+            />
 
-    <div class="lista-pontos-secao">
-      <h3>
-        Pontos encontrados ({{ pontosFiltrados.length }})
-      </h3>
-
-      <p v-if="carregando" class="estado-lista">Carregando pontos de coleta...</p>
-
-      <p v-else-if="pontosFiltrados.length === 0" class="estado-lista">
-        Nenhum ponto de coleta encontrado para os filtros selecionados.
-      </p>
-
-      <ul v-else class="lista-pontos">
-        <li v-for="ponto in pontosFiltrados" :key="ponto.id" class="item-ponto">
-          <div class="item-topo">
-            <strong>{{ ponto.nome }}</strong>
-            <div class="badges-topo">
-              <span v-if="ponto.distanciaKm != null" class="badge-distancia">
-                {{ ponto.distanciaKm.toFixed(1) }} km
-              </span>
-              <span v-if="ponto.coordenadasAproximadas" class="badge-aprox">
-                Localização aproximada
-              </span>
-            </div>
+            <button
+              v-if="termoBusca"
+              type="button"
+              class="btn-limpar-texto"
+              aria-label="Limpar texto da busca"
+              @click="termoBusca = ''"
+            >
+              &times;
+            </button>
           </div>
 
-          <p class="item-endereco">{{ ponto.endereco }}</p>
-          <p class="item-horario">Horário: {{ ponto.horario }}</p>
-          <p class="item-materiais">
-            <strong>Materiais:</strong> {{ (ponto.materiais || []).join(', ') }}
+          <button
+            type="button"
+            class="btn-minha-localizacao"
+            :class="{ ativo: Boolean(localizacaoUsuario) }"
+            :disabled="buscandoGeo"
+            @click="usarMinhaLocalizacao"
+          >
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2.2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="3" />
+              <path d="M12 2v3" />
+              <path d="M12 19v3" />
+              <path d="M2 12h3" />
+              <path d="M19 12h3" />
+            </svg>
+            <span>{{ buscandoGeo ? 'Localizando...' : 'Usar minha localização' }}</span>
+          </button>
+        </div>
+
+        <p v-if="statusGeo" class="aviso-geo" role="status">{{ statusGeo }}</p>
+        <p v-if="erroCarga" class="aviso-erro" role="alert">{{ erroCarga }}</p>
+
+        <!-- Grade de ícones de materiais (seleção múltipla) -->
+        <div class="filtro-materiais-bloco">
+          <div class="filtro-materiais-topo">
+            <span class="filtro-titulo">Entregar recicláveis</span>
+            <button
+              v-if="totalFiltrosAtivos > 0"
+              type="button"
+              class="btn-limpar-tudo"
+              @click="limparFiltros"
+            >
+              Limpar ({{ totalFiltrosAtivos }})
+            </button>
+          </div>
+
+          <div class="materiais-grid" role="group" aria-label="Filtrar pontos por material">
+            <button
+              v-for="cat in categorias"
+              :key="cat.id"
+              type="button"
+              class="material-tile"
+              :class="{
+                selecionado: categoriasSelecionadas.includes(cat.nome),
+                esmaecido:
+                  categoriasSelecionadas.length > 0 &&
+                  !categoriasSelecionadas.includes(cat.nome)
+              }"
+              :aria-pressed="categoriasSelecionadas.includes(cat.nome)"
+              @click="alternarCategoria(cat.nome)"
+            >
+              <span
+                class="tile-quadrado"
+                :style="{
+                  background: `linear-gradient(135deg, ${cat.borda} 0%, ${cat.cor} 100%)`
+                }"
+              >
+                <CategoriaIcone :nome="cat.icone" :tamanho="24" />
+              </span>
+              <span class="tile-nome">{{ cat.nome }}</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Contador e etiquetas (chips) dos filtros selecionados -->
+        <div class="resultados-resumo">
+          <span class="contador-pontos">
+            {{
+              pontosFiltrados.length === 1
+                ? 'Encontrado 1 ponto'
+                : `Encontrados ${pontosFiltrados.length} pontos`
+            }}
+          </span>
+
+          <div v-if="categoriasSelecionadasObjetos.length > 0" class="chips-ativos">
+            <button
+              v-for="cat in categoriasSelecionadasObjetos"
+              :key="cat.id"
+              type="button"
+              class="chip-filtro"
+              :style="{ backgroundColor: cat.cor }"
+              :aria-label="`Remover filtro ${cat.nome}`"
+              @click="removerFiltroCategoria(cat.nome)"
+            >
+              <CategoriaIcone :nome="cat.icone" :tamanho="13" />
+              <span>{{ cat.nome }}</span>
+              <span class="chip-x" aria-hidden="true">&times;</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Lista textual sincronizada com o mapa -->
+        <div class="lista-container">
+          <p v-if="carregando" class="estado-lista">Carregando pontos de coleta...</p>
+
+          <p v-else-if="pontosFiltrados.length === 0" class="estado-lista">
+            Nenhum ponto de coleta encontrado para os filtros atuais.
           </p>
 
-          <button type="button" class="btn-ver-mapa" @click="focarNoPonto(ponto)">
-            Centralizar no mapa
-          </button>
-        </li>
-      </ul>
+          <ul v-else class="lista-pontos">
+            <li
+              v-for="ponto in pontosFiltrados"
+              :key="ponto.id"
+              class="item-ponto"
+              :class="{ 'item-ativo': pontoAtivoId === ponto.id }"
+              @click="focarNoPonto(ponto)"
+            >
+              <div class="item-topo">
+                <strong>{{ ponto.nome }}</strong>
+                <div class="badges-topo">
+                  <span v-if="ponto.distanciaKm != null" class="badge-distancia">
+                    {{ ponto.distanciaKm.toFixed(1) }} km
+                  </span>
+                  <span v-if="ponto.coordenadasAproximadas" class="badge-aprox">
+                    Aproximado
+                  </span>
+                </div>
+              </div>
+
+              <p class="item-endereco">{{ ponto.endereco }}</p>
+              <p class="item-horario">{{ ponto.horario }}</p>
+
+              <div class="item-materiais-tags">
+                <span v-for="mat in ponto.materiais" :key="mat" class="mini-tag">
+                  {{ mat }}
+                </span>
+              </div>
+            </li>
+          </ul>
+        </div>
+      </div>
+
+      <!-- PAINEL DIREITO: MAPA INTERATIVO -->
+      <div class="painel-direito">
+        <div
+          ref="mapaContainer"
+          class="mapa-box"
+          role="region"
+          aria-label="Mapa interativo de pontos de coleta"
+        ></div>
+      </div>
     </div>
   </section>
 </template>
@@ -395,69 +564,132 @@ watch([categoriaSelecionada, termoBusca], () => {
   margin-top: 2.5rem;
 }
 
-.mapa-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-end;
-  flex-wrap: wrap;
-  gap: 1rem;
-  margin-bottom: 1rem;
+.secao-cabecalho {
+  margin-bottom: 1.15rem;
 }
 
-.mapa-header h2 {
+.secao-cabecalho h2 {
   color: #1b4332;
-  font-size: 1.5rem;
+  font-size: 1.6rem;
+  font-weight: 700;
 }
 
-.controles-busca {
-  display: flex;
-  align-items: flex-end;
-  flex-wrap: wrap;
-  gap: 0.75rem;
+.secao-cabecalho p {
+  color: #4b5563;
+  font-size: 0.95rem;
+  margin-top: 0.25rem;
 }
 
-.campo-controle {
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  border: 0;
+}
+
+.recycle-card {
+  display: grid;
+  grid-template-columns: 460px 1fr;
+  background-color: #ffffff;
+  border-radius: 16px;
+  overflow: hidden;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.08);
+  border: 1px solid #e5e7eb;
+  min-height: 600px;
+}
+
+.painel-esquerdo {
+  padding: 1.35rem;
   display: flex;
   flex-direction: column;
-  gap: 0.25rem;
-}
-
-.campo-controle label {
-  font-size: 0.85rem;
-  font-weight: 600;
-  color: #1b4332;
-}
-
-.campo-controle input,
-.campo-controle select {
-  padding: 0.48rem 0.75rem;
-  border-radius: 6px;
-  border: 1px solid #b7e4c7;
+  gap: 1.1rem;
+  border-right: 1px solid #e5e7eb;
   background-color: #ffffff;
-  color: #1b4332;
-  font-size: 0.92rem;
 }
 
-.campo-controle input {
-  min-width: 220px;
+.busca-grupo {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
 }
 
-.btn-localizacao {
-  background-color: #2d6a4f;
-  color: #ffffff;
+.campo-busca-box {
+  position: relative;
+  display: flex;
+  align-items: center;
+  border: 1.5px solid #d1d5db;
+  border-radius: 10px;
+  background-color: #ffffff;
+  padding: 0 0.75rem;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.campo-busca-box:focus-within {
+  border-color: #1b4332;
+  box-shadow: 0 0 0 3px rgba(27, 67, 50, 0.12);
+}
+
+.icone-lupa {
+  color: #6b7280;
+  flex-shrink: 0;
+}
+
+.campo-busca-box input {
+  width: 100%;
   border: none;
-  padding: 0.52rem 0.9rem;
-  border-radius: 6px;
-  font-size: 0.9rem;
+  outline: none;
+  padding: 0.7rem 0.6rem;
+  font-size: 0.95rem;
+  color: #111827;
+  background: transparent;
+}
+
+.btn-limpar-texto {
+  background: transparent;
+  border: none;
+  color: #6b7280;
+  font-size: 1.35rem;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 0.25rem;
+}
+
+.btn-limpar-texto:hover {
+  color: #111827;
+}
+
+.btn-minha-localizacao {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  width: 100%;
+  padding: 0.58rem 0.9rem;
+  border-radius: 9px;
+  border: 1px solid #b7e4c7;
+  background-color: #f0fdf4;
+  color: #1b4332;
+  font-size: 0.88rem;
   font-weight: 600;
   cursor: pointer;
+  transition: all 0.2s;
 }
 
-.btn-localizacao:hover:not(:disabled) {
+.btn-minha-localizacao:hover:not(:disabled) {
+  background-color: #d8f3dc;
+}
+
+.btn-minha-localizacao.ativo {
   background-color: #1b4332;
+  color: #ffffff;
+  border-color: #1b4332;
 }
 
-.btn-localizacao:disabled {
+.btn-minha-localizacao:disabled {
   opacity: 0.65;
   cursor: not-allowed;
 }
@@ -465,65 +697,192 @@ watch([categoriaSelecionada, termoBusca], () => {
 .aviso-geo {
   background-color: #d8f3dc;
   color: #1b4332;
-  padding: 0.55rem 0.85rem;
-  border-radius: 6px;
-  font-size: 0.88rem;
-  margin-bottom: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 8px;
+  font-size: 0.84rem;
+  margin: 0;
 }
 
 .aviso-erro {
   background-color: #fee2e2;
   color: #b91c1c;
-  padding: 0.55rem 0.85rem;
-  border-radius: 6px;
-  font-size: 0.88rem;
-  margin-bottom: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 8px;
+  font-size: 0.84rem;
+  margin: 0;
 }
 
-.mapa-box {
-  width: 100%;
-  height: 420px;
-  border-radius: 12px;
-  border: 2px solid #d8f3dc;
-  z-index: 1;
+.filtro-materiais-bloco {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
 }
 
-.lista-pontos-secao {
-  margin-top: 1.75rem;
+.filtro-materiais-topo {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
 }
 
-.lista-pontos-secao h3 {
+.filtro-titulo {
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: #111827;
+}
+
+.btn-limpar-tudo {
+  background: transparent;
+  border: none;
+  color: #6b7280;
+  font-size: 0.83rem;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.btn-limpar-tudo:hover {
   color: #1b4332;
-  font-size: 1.15rem;
-  margin-bottom: 0.85rem;
+}
+
+.materiais-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.65rem 0.45rem;
+}
+
+.material-tile {
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  padding: 0.35rem 0.25rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.4rem;
+  cursor: pointer;
+  transition: transform 0.15s ease, opacity 0.2s ease, background-color 0.2s ease;
+}
+
+.material-tile:hover {
+  transform: translateY(-2px);
+  background-color: #f9fafb;
+}
+
+.material-tile.esmaecido {
+  opacity: 0.45;
+}
+
+.material-tile.esmaecido:hover {
+  opacity: 0.85;
+}
+
+.tile-quadrado {
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.12);
+  transition: box-shadow 0.2s ease, transform 0.2s ease;
+}
+
+.material-tile.selecionado .tile-quadrado {
+  transform: scale(1.06);
+  box-shadow: 0 0 0 2px #ffffff, 0 0 0 4px #1b4332, 0 6px 14px rgba(0, 0, 0, 0.18);
+}
+
+.tile-nome {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: #1f2937;
+  text-align: center;
+  line-height: 1.2;
+}
+
+.resultados-resumo {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding-top: 0.65rem;
+  border-top: 1px solid #f3f4f6;
+}
+
+.contador-pontos {
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: #4b5563;
+}
+
+.chips-ativos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.chip-filtro {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: #ffffff;
+  border: none;
+  border-radius: 6px;
+  padding: 0.28rem 0.55rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: opacity 0.15s;
+}
+
+.chip-filtro:hover {
+  opacity: 0.9;
+}
+
+.chip-x {
+  font-size: 0.95rem;
+  line-height: 1;
+  margin-left: 0.15rem;
+}
+
+.lista-container {
+  flex: 1;
+  overflow-y: auto;
+  max-height: 290px;
+  padding-right: 0.2rem;
 }
 
 .estado-lista {
-  color: #4b5563;
+  color: #6b7280;
   background-color: #f9fafb;
-  padding: 1rem;
+  padding: 0.9rem;
   border-radius: 8px;
-  border: 1px solid #e5e7eb;
+  font-size: 0.88rem;
+  text-align: center;
 }
 
 .lista-pontos {
   list-style: none;
   padding: 0;
   margin: 0;
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
-  gap: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
 }
 
 .item-ponto {
-  background-color: #ffffff;
-  border: 1px solid #d8f3dc;
+  background-color: #f9fafb;
+  border: 1px solid #e5e7eb;
   border-radius: 10px;
-  padding: 1rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.04);
+  padding: 0.75rem 0.85rem;
+  cursor: pointer;
+  transition: border-color 0.2s, background-color 0.2s;
+}
+
+.item-ponto:hover,
+.item-ponto.item-ativo {
+  background-color: #f0fdf4;
+  border-color: #2d6a4f;
 }
 
 .item-topo {
@@ -535,55 +894,86 @@ watch([categoriaSelecionada, termoBusca], () => {
 
 .item-topo strong {
   color: #1b4332;
-  font-size: 1rem;
+  font-size: 0.92rem;
 }
 
 .badges-topo {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.35rem;
+  gap: 0.3rem;
+  flex-shrink: 0;
 }
 
 .badge-distancia {
   background-color: #d8f3dc;
   color: #1b4332;
-  font-size: 0.78rem;
+  font-size: 0.74rem;
   font-weight: 700;
-  padding: 0.15rem 0.5rem;
+  padding: 0.1rem 0.45rem;
   border-radius: 999px;
 }
 
 .badge-aprox {
   background-color: #fef3c7;
   color: #92400e;
-  font-size: 0.75rem;
+  font-size: 0.72rem;
   font-weight: 600;
-  padding: 0.15rem 0.5rem;
+  padding: 0.1rem 0.45rem;
   border-radius: 999px;
 }
 
 .item-endereco,
-.item-horario,
-.item-materiais {
-  font-size: 0.88rem;
+.item-horario {
+  font-size: 0.81rem;
+  color: #4b5563;
+  margin: 0.2rem 0 0;
+}
+
+.item-materiais-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  margin-top: 0.45rem;
+}
+
+.mini-tag {
+  background-color: #ffffff;
+  border: 1px solid #d1d5db;
   color: #374151;
-  margin: 0;
+  font-size: 0.72rem;
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
 }
 
-.btn-ver-mapa {
-  align-self: flex-start;
-  margin-top: 0.4rem;
-  background: transparent;
-  color: #1b4332;
-  border: 1px solid #2d6a4f;
-  padding: 0.35rem 0.7rem;
-  border-radius: 6px;
-  font-size: 0.84rem;
-  font-weight: 600;
-  cursor: pointer;
+.painel-direito {
+  position: relative;
+  min-height: 600px;
 }
 
-.btn-ver-mapa:hover {
-  background-color: #d8f3dc;
+.mapa-box {
+  width: 100%;
+  height: 100%;
+  min-height: 600px;
+  z-index: 1;
+}
+
+@media (max-width: 920px) {
+  .recycle-card {
+    grid-template-columns: 1fr;
+  }
+
+  .painel-esquerdo {
+    border-right: none;
+    border-bottom: 1px solid #e5e7eb;
+  }
+
+  .lista-container {
+    max-height: 260px;
+  }
+
+  .painel-direito,
+  .mapa-box {
+    min-height: 380px;
+    height: 380px;
+  }
 }
 </style>
