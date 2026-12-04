@@ -1,6 +1,11 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import {
+  obterUsuarioAtual,
+  estaAutenticado,
+  logout
+} from '../services/authService'
 
 const route = useRoute()
 const router = useRouter()
@@ -8,12 +13,7 @@ const router = useRouter()
 const usuario = ref(null)
 
 function carregarUsuario() {
-  try {
-    const salvo = localStorage.getItem('ecodescarte_user')
-    usuario.value = salvo ? JSON.parse(salvo) : null
-  } catch {
-    usuario.value = null
-  }
+  usuario.value = estaAutenticado() ? obterUsuarioAtual() : null
 }
 
 const primeiroNome = computed(() => {
@@ -24,9 +24,8 @@ const primeiroNome = computed(() => {
 const ehAdmin = computed(() => usuario.value?.perfil === 'admin')
 
 function sair() {
-  localStorage.removeItem('ecodescarte_user')
+  logout()
   usuario.value = null
-  window.dispatchEvent(new Event('auth-changed'))
   router.push('/login')
 }
 
@@ -46,10 +45,10 @@ watch(() => route.fullPath, carregarUsuario)
   <header class="navbar">
     <div class="navbar-container">
       <RouterLink to="/" class="logo">
-        ♻️ EcoDescarte
+        <span aria-hidden="true">♻️</span> EcoDescarte
       </RouterLink>
 
-      <nav class="nav-links">
+      <nav class="nav-links" aria-label="Navegação principal">
         <RouterLink to="/">Início</RouterLink>
         <RouterLink to="/categorias">Categorias</RouterLink>
         <RouterLink to="/meus-descartes">Meus Descartes</RouterLink>

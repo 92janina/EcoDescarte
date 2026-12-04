@@ -1,16 +1,20 @@
 <script setup>
 import { ref, computed } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
+import {
+  login,
+  register,
+  estaAutenticado,
+  obterUsuarioAtual
+} from '../services/authService'
 
 const router = useRouter()
 const route = useRoute()
 
-const ADMIN_EMAIL = 'admin@ecodescarte.com'
-const ADMIN_SENHA = 'admin123'
-
 const veioDeRotaProtegida = computed(() => Boolean(route.query.redirect))
 
 const modo = ref('login') // 'login' ou 'cadastro'
+const carregando = ref(false)
 const erro = ref('')
 const sucesso = ref('')
 
@@ -22,12 +26,24 @@ const form = ref({
 })
 
 function trocarModo(novoModo) {
+  if (carregando.value) return
   modo.value = novoModo
   erro.value = ''
   sucesso.value = ''
 }
 
-function handleSubmit() {
+function obterDestinoSeguro(usuario) {
+  const redirectBruto = typeof route.query.redirect === 'string' ? route.query.redirect : '/'
+  const ehRotaInterna = redirectBruto.startsWith('/') && !redirectBruto.startsWith('//')
+  const destino = ehRotaInterna ? redirectBruto : '/'
+
+  if (destino === '/admin' && usuario?.perfil !== 'admin') {
+    return '/'
+  }
+  return destino
+}
+
+async function handleSubmit() {
   erro.value = ''
   sucesso.value = ''
 
@@ -38,15 +54,9 @@ function handleSubmit() {
     return
   }
 
-  let usuario = null
-
   if (modo.value === 'cadastro') {
     if (!form.value.nome.trim()) {
       erro.value = 'Informe o seu nome completo.'
-      return
-    }
-    if (emailLimpo === ADMIN_EMAIL) {
-      erro.value = 'Este e-mail é reservado para a administração.'
       return
     }
     if (form.value.senha.length < 6) {
@@ -57,55 +67,45 @@ function handleSubmit() {
       erro.value = 'As senhas não conferem.'
       return
     }
-
-    usuario = {
-      nome: form.value.nome.trim(),
-      email: emailLimpo,
-      perfil: 'cidadao'
-    }
-
-    sucesso.value = 'Conta criada com sucesso! Redirecionando...'
-  } else {
-    if (emailLimpo === ADMIN_EMAIL) {
-      if (form.value.senha !== ADMIN_SENHA) {
-        erro.value = 'Senha de administrador incorreta.'
-        return
-      }
-
-      usuario = {
-        nome: 'Administrador',
-        email: ADMIN_EMAIL,
-        perfil: 'admin'
-      }
-    } else {
-      let usuarioSalvo = null
-      try {
-        usuarioSalvo = JSON.parse(localStorage.getItem('ecodescarte_user') || 'null')
-      } catch {
-        usuarioSalvo = null
-      }
-
-      usuario =
-        usuarioSalvo && usuarioSalvo.email === emailLimpo
-          ? { ...usuarioSalvo, perfil: 'cidadao' }
-          : {
-              nome: emailLimpo.split('@')[0],
-              email: emailLimpo,
-              perfil: 'cidadao'
-            }
-    }
-
-    sucesso.value = 'Login realizado com sucesso! Redirecionando...'
   }
 
-  localStorage.setItem('ecodescarte_user', JSON.stringify(usuario))
-  window.dispatchEvent(new Event('auth-changed'))
+  carregando.value = true
+  try {
+    let usuario = null
 
-  setTimeout(() => {
-    const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/'
-    const destino = redirect === '/admin' && usuario.perfil !== 'admin' ? '/' : redirect
-    router.push(destino)
-  }, 1000)
+    if (modo.value === 'cadastro') {
+      await register({
+        nome: form.value.nome.trim(),
+        email: emailLimpo,
+        senha: form.value.senha
+      })
+
+      if (!estaAutenticado()) {
+        await login({
+          email: emailLimpo,
+          senha: form.value.senha
+        })
+      }
+
+      usuario = obterUsuarioAtual()
+      sucesso.value = 'Conta criada com sucesso! Redirecionando...'
+    } else {
+      usuario = await login({
+        email: emailLimpo,
+        senha: form.value.senha
+      })
+      sucesso.value = 'Login realizado com sucesso! Redirecionando...'
+    }
+
+    const destino = obterDestinoSeguro(usuario)
+    setTimeout(() => {
+      router.push(destino)
+    }, 800)
+  } catch (err) {
+    erro.value = err?.message || 'Não foi possível concluir a autenticação. Tente novamente.'
+  } finally {
+    carregando.value = false
+  }
 }
 </script>
 
@@ -113,7 +113,7 @@ function handleSubmit() {
   <section class="auth-page">
     <div class="auth-card">
       <div class="auth-header">
-        <h1>♻️ EcoDescarte</h1>
+        <h1>EcoDescarte</h1>
         <p>
           {{
             modo === 'login'
@@ -122,20 +122,28 @@ function handleSubmit() {
           }}
         </p>
       </div>
-      <p v-if="veioDeRotaProtegida" class="msg-aviso">
+
+      <p v-if="veioDeRotaProtegida" class="msg-aviso" role="status">
         Faça login para acessar esta página.
-        </p>
-      <div class="tabs">
+      </p>
+
+      <div class="tabs" role="tablist" aria-label="Modo de autenticação">
         <button
           type="button"
+          role="tab"
+          :aria-selected="modo === 'login'"
           :class="['tab-btn', { active: modo === 'login' }]"
+          :disabled="carregando"
           @click="trocarModo('login')"
         >
           Entrar
         </button>
         <button
           type="button"
+          role="tab"
+          :aria-selected="modo === 'cadastro'"
           :class="['tab-btn', { active: modo === 'cadastro' }]"
+          :disabled="carregando"
           @click="trocarModo('cadastro')"
         >
           Criar Conta
@@ -144,50 +152,74 @@ function handleSubmit() {
 
       <form class="auth-form" @submit.prevent="handleSubmit">
         <div v-if="modo === 'cadastro'" class="field">
-          <label>Nome completo</label>
+          <label for="auth-nome">Nome completo</label>
           <input
+            id="auth-nome"
             v-model="form.nome"
             type="text"
+            maxlength="120"
+            autocomplete="name"
             placeholder="Ex: Maria Silva"
+            :disabled="carregando"
             required
           />
         </div>
 
         <div class="field">
-          <label>E-mail</label>
+          <label for="auth-email">E-mail</label>
           <input
+            id="auth-email"
             v-model="form.email"
             type="email"
+            maxlength="150"
+            autocomplete="email"
             placeholder="seu@email.com"
+            :disabled="carregando"
             required
           />
         </div>
 
         <div class="field">
-          <label>Senha</label>
+          <label for="auth-senha">Senha</label>
           <input
+            id="auth-senha"
             v-model="form.senha"
             type="password"
+            minlength="6"
+            :autocomplete="modo === 'login' ? 'current-password' : 'new-password'"
             placeholder="••••••••"
+            :disabled="carregando"
             required
           />
         </div>
 
         <div v-if="modo === 'cadastro'" class="field">
-          <label>Confirmar senha</label>
+          <label for="auth-confirmar-senha">Confirmar senha</label>
           <input
+            id="auth-confirmar-senha"
             v-model="form.confirmarSenha"
             type="password"
+            minlength="6"
+            autocomplete="new-password"
             placeholder="Repita sua senha"
+            :disabled="carregando"
             required
           />
         </div>
 
-        <p v-if="erro" class="msg-erro">{{ erro }}</p>
-        <p v-if="sucesso" class="msg-sucesso">{{ sucesso }}</p>
+        <p v-if="erro" class="msg-erro" role="alert">{{ erro }}</p>
+        <p v-if="sucesso" class="msg-sucesso" role="status">{{ sucesso }}</p>
 
-        <button type="submit" class="btn-submit">
-          {{ modo === 'login' ? 'Entrar' : 'Cadastrar' }}
+        <button type="submit" class="btn-submit" :disabled="carregando">
+          {{
+            carregando
+              ? modo === 'login'
+                ? 'Entrando...'
+                : 'Cadastrando...'
+              : modo === 'login'
+                ? 'Entrar'
+                : 'Cadastrar'
+          }}
         </button>
       </form>
     </div>
@@ -204,6 +236,7 @@ function handleSubmit() {
   text-align: center;
   margin-bottom: 1rem;
 }
+
 .auth-page {
   min-height: calc(100vh - 70px);
   display: flex;
@@ -263,6 +296,11 @@ function handleSubmit() {
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
 }
 
+.tab-btn:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
 .auth-form {
   display: flex;
   flex-direction: column;
@@ -291,6 +329,7 @@ function handleSubmit() {
 .field input:focus {
   outline: none;
   border-color: #2d6a4f;
+  box-shadow: 0 0 0 2px rgba(45, 106, 79, 0.15);
 }
 
 .btn-submit {
@@ -305,8 +344,13 @@ function handleSubmit() {
   margin-top: 0.4rem;
 }
 
-.btn-submit:hover {
+.btn-submit:hover:not(:disabled) {
   background-color: #2d6a4f;
+}
+
+.btn-submit:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
 }
 
 .msg-erro {

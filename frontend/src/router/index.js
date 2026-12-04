@@ -4,23 +4,7 @@ import CategoriasView from '../views/CategoriasView.vue'
 import AdminView from '../views/AdminView.vue'
 import LoginView from '../views/LoginView.vue'
 import MeusDescartesView from '../views/MeusDescartesView.vue'
-
-function getUsuarioLogado() {
-  try {
-    const salvo = localStorage.getItem('ecodescarte_user')
-    return salvo ? JSON.parse(salvo) : null
-  } catch {
-    return null
-  }
-}
-
-function estaAutenticado() {
-  return Boolean(getUsuarioLogado()?.email)
-}
-
-function ehAdmin() {
-  return getUsuarioLogado()?.perfil === 'admin'
-}
+import { estaAutenticado, ehAdmin } from '../services/authService'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -52,6 +36,10 @@ const router = createRouter({
       name: 'login',
       component: LoginView,
       meta: { guestOnly: true }
+    },
+    {
+      path: '/:pathMatch(.*)*',
+      redirect: { name: 'home' }
     }
   ]
 })

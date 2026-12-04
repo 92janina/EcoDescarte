@@ -1,125 +1,179 @@
 <script setup>
 import { ref, computed, onMounted, watch } from 'vue'
 import { listarPontos } from '../services/pontosService'
+import { listarCategorias } from '../services/categoriasService'
+import {
+  listarDescartes,
+  criarDescarte,
+  excluirDescarte as removerDescarteService
+} from '../services/descartesService'
 
-const categorias = [
-  'Eletrônicos',
-  'Pilhas e Baterias',
-  'Óleo de Cozinha',
-  'Vidro',
-  'Plástico',
-  'Papel e Papelão'
-]
+function obterDataHojeLocal() {
+  const agora = new Date()
+  const ano = agora.getFullYear()
+  const mes = String(agora.getMonth() + 1).padStart(2, '0')
+  const dia = String(agora.getDate()).padStart(2, '0')
+  return `${ano}-${mes}-${dia}`
+}
 
+const categorias = ref([])
 const pontosCadastrados = ref([])
-
-const descartesIniciais = [
-  {
-    id: 1,
-    categoria: 'Óleo de Cozinha',
-    ponto: 'Coleta Solidária Viamão - Av. Sen. Salgado Filho, 1200 - Centro, Viamão/RS',
-    quantidade: '2 litros (garrafa PET)',
-    data: '2026-11-20',
-    observacao: 'Óleo coado e bem fechado'
-  },
-  {
-    id: 2,
-    categoria: 'Pilhas e Baterias',
-    ponto: 'Ecoponto Centro Histórico - Av. Borges de Medeiros, 500 - Centro, Porto Alegre/RS',
-    quantidade: '8 pilhas AA',
-    data: '2026-11-24',
-    observacao: 'Polos isolados com fita'
-  }
-]
-
 const descartes = ref([])
+
+const carregando = ref(true)
+const salvando = ref(false)
+const excluindoId = ref(null)
+
+const erroCarga = ref('')
+const erroForm = ref('')
+const erroHistorico = ref('')
 const mensagemSucesso = ref('')
 
-const form = ref({
-  categoria: '',
-  ponto: '',
-  quantidade: '',
-  data: new Date().toISOString().split('T')[0],
-  observacao: ''
-})
+const dataMaxima = obterDataHojeLocal()
+
+function criarFormVazio() {
+  return {
+    categoriaId: '',
+    pontoId: '',
+    quantidade: '',
+    data: obterDataHojeLocal(),
+    observacao: ''
+  }
+}
+
+const form = ref(criarFormVazio())
 
 function formatarPonto(ponto) {
   return `${ponto.nome} - ${ponto.endereco}`
 }
 
+const categoriaSelecionada = computed(() => {
+  return categorias.value.find((c) => c.id === form.value.categoriaId) || null
+})
+
+const pontoSelecionado = computed(() => {
+  return pontosCadastrados.value.find((p) => p.id === form.value.pontoId) || null
+})
+
 const pontosFiltrados = computed(() => {
-  if (!form.value.categoria) return pontosCadastrados.value
-  return pontosCadastrados.value.filter((p) =>
-    (p.materiais || []).includes(form.value.categoria)
+  if (!categoriaSelecionada.value) return pontosCadastrados.value
+  const nomeCat = categoriaSelecionada.value.nome
+  const idCat = categoriaSelecionada.value.id
+
+  return pontosCadastrados.value.filter(
+    (p) =>
+      (Array.isArray(p.materiais) && p.materiais.includes(nomeCat)) ||
+      (Array.isArray(p.materiaisIds) && p.materiaisIds.includes(idCat))
   )
 })
 
 watch(
-  () => form.value.categoria,
+  () => form.value.categoriaId,
   () => {
-    const opcoesValidas = pontosFiltrados.value.map(formatarPonto)
-    if (form.value.ponto && !opcoesValidas.includes(form.value.ponto)) {
-      form.value.ponto = ''
+    const idsValidos = pontosFiltrados.value.map((p) => p.id)
+    if (form.value.pontoId && !idsValidos.includes(form.value.pontoId)) {
+      form.value.pontoId = ''
     }
   }
 )
 
 onMounted(async () => {
-  pontosCadastrados.value = await listarPontos()
-
-  const salvos = localStorage.getItem('ecodescarte_historico')
-  if (salvos) {
-    try {
-      descartes.value = JSON.parse(salvos)
-    } catch {
-      descartes.value = descartesIniciais
-      localStorage.setItem('ecodescarte_historico', JSON.stringify(descartesIniciais))
-    }
-  } else {
-    descartes.value = descartesIniciais
-    localStorage.setItem('ecodescarte_historico', JSON.stringify(descartesIniciais))
+  try {
+    const [listaPontos, listaCategorias, historicoUsuario] = await Promise.all([
+      listarPontos(),
+      listarCategorias(),
+      listarDescartes()
+    ])
+    pontosCadastrados.value = listaPontos
+    categorias.value = listaCategorias
+    descartes.value = historicoUsuario
+  } catch {
+    erroCarga.value = 'Não foi possível carregar os dados do seu histórico no momento.'
+  } finally {
+    carregando.value = false
   }
 })
 
-function salvarNoStorage() {
-  localStorage.setItem('ecodescarte_historico', JSON.stringify(descartes.value))
+function validarFormulario() {
+  if (!categoriaSelecionada.value) {
+    return 'Selecione o tipo de material descartado.'
+  }
+
+  if (!pontoSelecionado.value) {
+    return 'Selecione o ponto de coleta onde o descarte foi realizado.'
+  }
+
+  const qtd = form.value.quantidade.trim()
+  if (!qtd) {
+    return 'Informe a quantidade ou descrição do material.'
+  }
+  if (qtd.length > 100) {
+    return 'A quantidade deve ter no máximo 100 caracteres.'
+  }
+
+  if (!form.value.data) {
+    return 'Informe a data do descarte.'
+  }
+  if (form.value.data > obterDataHojeLocal()) {
+    return 'A data do descarte não pode ser futura.'
+  }
+
+  if (form.value.observacao.trim().length > 250) {
+    return 'A observação deve ter no máximo 250 caracteres.'
+  }
+
+  return ''
 }
 
-function registrarDescarte() {
-  if (!form.value.categoria || !form.value.ponto || !form.value.quantidade.trim()) {
-    alert('Preencha a categoria, o ponto de coleta e a quantidade.')
+async function registrarDescarte() {
+  erroForm.value = ''
+  const mensagemErro = validarFormulario()
+  if (mensagemErro) {
+    erroForm.value = mensagemErro
     return
   }
 
-  const novoRegistro = {
-    id: Date.now(),
-    categoria: form.value.categoria,
-    ponto: form.value.ponto,
-    quantidade: form.value.quantidade.trim(),
-    data: form.value.data,
-    observacao: form.value.observacao.trim()
+  salvando.value = true
+  try {
+    const novoRegistro = await criarDescarte({
+      categoria_id: categoriaSelecionada.value.id,
+      categoria: categoriaSelecionada.value.nome,
+      ponto_id: pontoSelecionado.value.id,
+      ponto: formatarPonto(pontoSelecionado.value),
+      quantidade: form.value.quantidade.trim(),
+      data: form.value.data,
+      observacao: form.value.observacao.trim()
+    })
+
+    descartes.value.unshift(novoRegistro)
+    form.value = criarFormVazio()
+
+    mensagemSucesso.value = 'Descarte registrado com sucesso!'
+    setTimeout(() => {
+      mensagemSucesso.value = ''
+    }, 3500)
+  } catch (err) {
+    erroForm.value = err?.message || 'Não foi possível registrar o descarte. Tente novamente.'
+  } finally {
+    salvando.value = false
   }
-
-  descartes.value.unshift(novoRegistro)
-  salvarNoStorage()
-
-  form.value = {
-    categoria: '',
-    ponto: '',
-    quantidade: '',
-    data: new Date().toISOString().split('T')[0],
-    observacao: ''
-  }
-
-  mensagemSucesso.value = 'Descarte registrado com sucesso!'
-  setTimeout(() => {
-    mensagemSucesso.value = ''
-  }, 3000)
 }
 
-function excluirDescarte(id) {
-  descartes.value = descartes.value.filter((item) => item.id !== id)
-  salvarNoStorage()
+async function excluirDescarte(item) {
+  const confirmou = window.confirm(
+    `Deseja excluir o registro de "${item.categoria}" (${formatarData(item.data)})?`
+  )
+  if (!confirmou) return
+
+  erroHistorico.value = ''
+  excluindoId.value = item.id
+  try {
+    descartes.value = await removerDescarteService(item.id)
+  } catch (err) {
+    erroHistorico.value = err?.message || 'Erro ao excluir o registro.'
+  } finally {
+    excluindoId.value = null
+  }
 }
 
 function formatarData(dataIso) {
@@ -131,11 +185,11 @@ function formatarData(dataIso) {
 const totalDescartes = computed(() => descartes.value.length)
 
 const categoriasDiferentes = computed(() => {
-  return new Set(descartes.value.map((d) => d.categoria)).size
+  return new Set(descartes.value.map((d) => d.categoria_id ?? d.categoria)).size
 })
 
 const pontosVisitados = computed(() => {
-  return new Set(descartes.value.map((d) => d.ponto)).size
+  return new Set(descartes.value.map((d) => d.ponto_id ?? d.ponto)).size
 })
 </script>
 
@@ -143,8 +197,10 @@ const pontosVisitados = computed(() => {
   <section class="descartes-page">
     <div class="header">
       <h1>Meus Descartes</h1>
-      <p>Registre seus descartes conscientes e acompanhe seu histórico de impacto ambiental.</p>
+      <p>Registre seus descartes conscientes e acompanhe seu histórico individual.</p>
     </div>
+
+    <p v-if="erroCarga" class="erro-box" role="alert">{{ erroCarga }}</p>
 
     <!-- Indicadores rápidos -->
     <div class="stats-grid">
@@ -163,24 +219,28 @@ const pontosVisitados = computed(() => {
     </div>
 
     <div class="content-grid">
-      
       <!-- Formulário de Novo Registro -->
       <form class="card form-card" @submit.prevent="registrarDescarte">
         <h2>Registrar Novo Descarte</h2>
 
         <div class="field">
-          <label>Tipo de Material *</label>
-          <select v-model="form.categoria" required>
+          <label for="descarte-categoria">Tipo de Material *</label>
+          <select id="descarte-categoria" v-model="form.categoriaId" required>
             <option value="" disabled>Selecione uma categoria</option>
-            <option v-for="cat in categorias" :key="cat" :value="cat">
-              {{ cat }}
+            <option v-for="cat in categorias" :key="cat.id" :value="cat.id">
+              {{ cat.nome }}
             </option>
           </select>
         </div>
 
         <div class="field">
-          <label>Ponto de Coleta *</label>
-          <select v-model="form.ponto" required :disabled="pontosFiltrados.length === 0">
+          <label for="descarte-ponto">Ponto de Coleta *</label>
+          <select
+            id="descarte-ponto"
+            v-model="form.pontoId"
+            required
+            :disabled="pontosFiltrados.length === 0"
+          >
             <option value="" disabled>
               {{
                 pontosFiltrados.length === 0
@@ -188,7 +248,7 @@ const pontosVisitados = computed(() => {
                   : 'Selecione o local do descarte'
               }}
             </option>
-            <option v-for="p in pontosFiltrados" :key="p.id" :value="formatarPonto(p)">
+            <option v-for="p in pontosFiltrados" :key="p.id" :value="p.id">
               {{ formatarPonto(p) }}
             </option>
           </select>
@@ -196,41 +256,57 @@ const pontosVisitados = computed(() => {
 
         <div class="field-row">
           <div class="field">
-            <label>Quantidade / Descrição *</label>
+            <label for="descarte-quantidade">Quantidade / Descrição *</label>
             <input
+              id="descarte-quantidade"
               v-model="form.quantidade"
               type="text"
+              maxlength="100"
               placeholder="Ex: 2 litros, 3 kg, 1 celular"
               required
             />
           </div>
 
           <div class="field date-field">
-            <label>Data *</label>
-            <input v-model="form.data" type="date" required />
+            <label for="descarte-data">Data *</label>
+            <input
+              id="descarte-data"
+              v-model="form.data"
+              type="date"
+              :max="dataMaxima"
+              required
+            />
           </div>
         </div>
 
         <div class="field">
-          <label>Observação (opcional)</label>
+          <label for="descarte-observacao">Observação (opcional)</label>
           <input
+            id="descarte-observacao"
             v-model="form.observacao"
             type="text"
+            maxlength="250"
             placeholder="Ex: Material limpo e separado"
           />
         </div>
 
-        <p v-if="mensagemSucesso" class="sucesso">{{ mensagemSucesso }}</p>
+        <p v-if="erroForm" class="erro-box" role="alert">{{ erroForm }}</p>
+        <p v-if="mensagemSucesso" class="sucesso" role="status">{{ mensagemSucesso }}</p>
 
-        <button type="submit" class="btn-submit">Salvar Registro</button>
+        <button type="submit" class="btn-submit" :disabled="salvando">
+          {{ salvando ? 'Salvando registro...' : 'Salvar Registro' }}
+        </button>
       </form>
 
       <!-- Histórico -->
       <div class="card history-card">
         <h2>Histórico de Descartes</h2>
 
-        <p v-if="descartes.length === 0" class="vazio">
-          Você ainda não registrou nenhum descarte. Comece usando o formulário ao lado!
+        <p v-if="erroHistorico" class="erro-box" role="alert">{{ erroHistorico }}</p>
+        <p v-if="carregando" class="vazio">Carregando seu histórico...</p>
+
+        <p v-else-if="descartes.length === 0" class="vazio">
+          Você ainda não registrou nenhum descarte nesta conta. Comece usando o formulário ao lado!
         </p>
 
         <div v-else class="lista">
@@ -238,19 +314,21 @@ const pontosVisitados = computed(() => {
             <div class="registro-info">
               <div class="registro-topo">
                 <span class="tag">{{ item.categoria }}</span>
-                <span class="data">📅 {{ formatarData(item.data) }}</span>
+                <span class="data">{{ formatarData(item.data) }}</span>
               </div>
               <h3>{{ item.quantidade }}</h3>
-              <p class="ponto">📍 {{ item.ponto }}</p>
+              <p class="ponto">{{ item.ponto }}</p>
               <small v-if="item.observacao" class="obs">{{ item.observacao }}</small>
             </div>
 
             <button
+              type="button"
               class="btn-delete"
-              @click="excluirDescarte(item.id)"
-              title="Remover registro"
+              :disabled="excluindoId === item.id"
+              :aria-label="`Excluir registro de ${item.categoria}`"
+              @click="excluirDescarte(item)"
             >
-              Excluir
+              {{ excluindoId === item.id ? 'Excluindo...' : 'Excluir' }}
             </button>
           </article>
         </div>
@@ -368,11 +446,13 @@ const pontosVisitados = computed(() => {
 .field select:focus {
   outline: none;
   border-color: #2d6a4f;
+  box-shadow: 0 0 0 2px rgba(45, 106, 79, 0.15);
 }
 
 .field-row {
   display: flex;
   gap: 0.75rem;
+  flex-wrap: wrap;
 }
 
 .date-field {
@@ -392,8 +472,22 @@ const pontosVisitados = computed(() => {
   margin-top: 0.4rem;
 }
 
-.btn-submit:hover {
+.btn-submit:hover:not(:disabled) {
   background-color: #2d6a4f;
+}
+
+.btn-submit:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.erro-box {
+  color: #b91c1c;
+  background-color: #fee2e2;
+  padding: 0.65rem;
+  border-radius: 6px;
+  font-size: 0.88rem;
+  margin-bottom: 0.75rem;
 }
 
 .sucesso {
@@ -475,9 +569,15 @@ const pontosVisitados = computed(() => {
   font-size: 0.85rem;
   font-weight: 600;
   cursor: pointer;
+  flex-shrink: 0;
 }
 
-.btn-delete:hover {
+.btn-delete:hover:not(:disabled) {
   background-color: #fecaca;
+}
+
+.btn-delete:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
 }
 </style>
