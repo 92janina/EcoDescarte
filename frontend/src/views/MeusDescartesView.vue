@@ -107,8 +107,8 @@ function validarFormulario() {
   if (!qtd) {
     return 'Informe a quantidade ou descrição do material.'
   }
-  if (qtd.length > 100) {
-    return 'A quantidade deve ter no máximo 100 caracteres.'
+  if (qtd.length > 60) {
+    return 'A quantidade deve ter no máximo 60 caracteres.'
   }
 
   if (!form.value.data) {

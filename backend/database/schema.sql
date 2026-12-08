@@ -20,6 +20,9 @@ CREATE TABLE IF NOT EXISTS categorias_residuos (
   nome VARCHAR(100) NOT NULL UNIQUE,
   descricao TEXT NOT NULL,
   orientacao_descarte TEXT NOT NULL,
+  icone VARCHAR(30) NOT NULL DEFAULT 'plastico',
+  cor CHAR(7) NOT NULL DEFAULT '#059669',
+  borda CHAR(7) NOT NULL DEFAULT '#10b981',
   criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
