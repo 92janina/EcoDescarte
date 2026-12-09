@@ -49,8 +49,8 @@ async function prepararDados(dados) {
       cidade: dados.cidade,
       uf: dados.uf,
       horario: dados.horario,
-      lat: coordenadas.lat,
-      lng: coordenadas.lng,
+      lat: String(coordenadas.lat),
+      lng: String(coordenadas.lng),
       materiais: dados.materiais,
       materiaisIds: dados.materiaisIds
     },
