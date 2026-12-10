@@ -15,6 +15,8 @@ const veioDeRotaProtegida = computed(() => Boolean(route.query.redirect))
 
 const modo = ref('login') // 'login' ou 'cadastro'
 const carregando = ref(false)
+const mostrarSenha = ref(false)
+const mostrarConfirmarSenha = ref(false)
 const erro = ref('')
 const sucesso = ref('')
 
@@ -28,6 +30,8 @@ const form = ref({
 function trocarModo(novoModo) {
   if (carregando.value) return
   modo.value = novoModo
+  mostrarSenha.value = false
+  mostrarConfirmarSenha.value = false
   erro.value = ''
   sucesso.value = ''
 }
@@ -181,30 +185,54 @@ async function handleSubmit() {
 
         <div class="field">
           <label for="auth-senha">Senha</label>
-          <input
-            id="auth-senha"
-            v-model="form.senha"
-            type="password"
-            minlength="6"
-            :autocomplete="modo === 'login' ? 'current-password' : 'new-password'"
-            placeholder="••••••••"
-            :disabled="carregando"
-            required
-          />
+          <div class="password-control">
+            <input
+              id="auth-senha"
+              v-model="form.senha"
+              :type="mostrarSenha ? 'text' : 'password'"
+              minlength="6"
+              :autocomplete="modo === 'login' ? 'current-password' : 'new-password'"
+              placeholder="••••••••"
+              :disabled="carregando"
+              required
+            />
+            <button
+              type="button"
+              class="password-toggle"
+              :aria-label="mostrarSenha ? 'Ocultar senha' : 'Mostrar senha'"
+              :aria-pressed="mostrarSenha"
+              :disabled="carregando"
+              @click="mostrarSenha = !mostrarSenha"
+            >
+              {{ mostrarSenha ? 'Ocultar' : 'Mostrar' }}
+            </button>
+          </div>
         </div>
 
         <div v-if="modo === 'cadastro'" class="field">
           <label for="auth-confirmar-senha">Confirmar senha</label>
-          <input
-            id="auth-confirmar-senha"
-            v-model="form.confirmarSenha"
-            type="password"
-            minlength="6"
-            autocomplete="new-password"
-            placeholder="Repita sua senha"
-            :disabled="carregando"
-            required
-          />
+          <div class="password-control">
+            <input
+              id="auth-confirmar-senha"
+              v-model="form.confirmarSenha"
+              :type="mostrarConfirmarSenha ? 'text' : 'password'"
+              minlength="6"
+              autocomplete="new-password"
+              placeholder="Repita sua senha"
+              :disabled="carregando"
+              required
+            />
+            <button
+              type="button"
+              class="password-toggle"
+              :aria-label="mostrarConfirmarSenha ? 'Ocultar confirmação da senha' : 'Mostrar confirmação da senha'"
+              :aria-pressed="mostrarConfirmarSenha"
+              :disabled="carregando"
+              @click="mostrarConfirmarSenha = !mostrarConfirmarSenha"
+            >
+              {{ mostrarConfirmarSenha ? 'Ocultar' : 'Mostrar' }}
+            </button>
+          </div>
         </div>
 
         <p v-if="erro" class="msg-erro" role="alert">{{ erro }}</p>
@@ -324,6 +352,36 @@ async function handleSubmit() {
   border: 1px solid #d1d5db;
   border-radius: 6px;
   font-size: 0.95rem;
+}
+
+.password-control {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.password-control input {
+  flex: 1;
+  min-width: 0;
+}
+
+.password-toggle {
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  background: #f9fafb;
+  color: #1b4332;
+  padding: 0 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.password-toggle:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.password-toggle:focus-visible {
+  outline: 2px solid #2d6a4f;
+  outline-offset: 2px;
 }
 
 .field input:focus {
