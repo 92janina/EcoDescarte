@@ -13,7 +13,7 @@ if (!Number.isInteger(port) || port < 0 || port >= 65536) {
   throw new Error('PORT deve ser um número entre 0 e 65535. Confira backend/.env.')
 }
 const allowedOrigins = new Set(
-  (process.env.FRONTEND_ORIGINS || 'http://localhost:5173').split(',').map((origin) => origin.trim())
+  (process.env.FRONTEND_ORIGINS || 'http://localhost:5173,http://localhost:5174').split(',').map((origin) => origin.trim())
 )
 
 app.disable('x-powered-by')
