@@ -4,7 +4,7 @@
     "mysql2": "^3.26.0"
   },
   "scripts": {
-    "dev": "npm --prefix backend run dev",
+    "dev": "node scripts/dev.js",
     "start": "npm --prefix backend run start",
     "admin:create": "npm --prefix backend run admin:create"
   }
